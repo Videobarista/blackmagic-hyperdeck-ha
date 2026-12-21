@@ -38,6 +38,28 @@ CONF_PORT = "port"
 
 MANUFACTURER = "Blackmagic Design"
 
+# State of the "Last message" sensor when the deck accepted the last action.
+MESSAGE_OK = "ok"
+# Deck answers (1xx) that are normal feedback while using a deck, such as
+# pressing play with no disk inserted. They only show in the "Last message"
+# sensor. Every other rejection (syntax error, unsupported, invalid value,
+# disk or internal error, or a code this integration does not know) points
+# at a fault in the deck or in this integration, so it is also logged as a
+# warning in the Home Assistant log.
+FEEDBACK_CODES = frozenset(
+    {
+        104,  # disk full
+        105,  # no disk
+        107,  # timeline empty
+        109,  # out of range
+        110,  # no input
+        111,  # remote control disabled
+        112,  # clip not found
+        150,  # invalid state
+        151,  # invalid codec
+    }
+)
+
 # Nominal (non-drop-frame) frames-per-second used for the FF component of a
 # timecode string, keyed by the actual frame rate reported by the deck.
 # NTSC-family rates count frames 0..(nominal-1) even though real time runs

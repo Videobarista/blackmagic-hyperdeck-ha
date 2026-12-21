@@ -53,7 +53,6 @@ class HyperDeckLoopSwitch(HyperDeckEntity, SwitchEntity):
         c = self.coordinator
         return c.single_clip if self._flag == "single_clip" else c.loop
 
-    @suppress_command_errors
     async def _set(self, value: bool) -> None:
         c = self.coordinator
         loop = value if self._flag == "loop" else c.loop
@@ -61,8 +60,10 @@ class HyperDeckLoopSwitch(HyperDeckEntity, SwitchEntity):
         await c.client.play(loop=loop, single_clip=single_clip, speed=c.speed)
         await c.async_refresh_transport()
 
+    @suppress_command_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set(True)
 
+    @suppress_command_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._set(False)

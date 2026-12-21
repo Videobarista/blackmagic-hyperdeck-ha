@@ -63,6 +63,14 @@
       },
       "clip_progress": {
         "name": "Clip progress"
+      },
+      "last_message": {
+        "name": "Last message",
+        "state_attributes": {
+          "action": {
+            "name": "Action"
+          }
+        }
       }
     },
     "switch": {

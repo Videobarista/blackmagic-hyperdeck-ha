@@ -17,9 +17,8 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from homeassistant.util import dt as dt_util
 
 from .api import (
     HyperDeckClient,
@@ -30,11 +29,14 @@ from .api import (
     frames_to_timecode,
     parse_timecode_to_frames,
     parse_video_format_fps,
+    sanitize_label,
 )
 from .const import (
     CLIPS_REFRESH_EVERY,
     DEFAULT_FPS,
     DOMAIN,
+    FEEDBACK_CODES,
+    MESSAGE_OK,
     NOMINAL_FPS,
     POLL_INTERVAL,
     RECONNECT_DELAY,
@@ -60,10 +62,14 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             on_notification=self._on_notification,
             on_disconnected=self._on_disconnected,
         )
-        self.position_updated_at = dt_util.utcnow()
         self._run_task: asyncio.Task | None = None
         self._poll_count = 0
         self._unavailable_logged = False
+        # The deck's answer to the last action, for the "Last message" sensor.
+        self.last_message = MESSAGE_OK
+        self.last_action: str | None = None
+        # Status queries already warned about on this connection.
+        self._warned_queries: set[str] = set()
 
     # ------------------------------------------------------------- start
     def start(self) -> None:
@@ -141,7 +147,6 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             if transport is not None:
                 self._merge({"transport": transport})
-                self.position_updated_at = dt_util.utcnow()
             self._poll_count += 1
             if self._poll_count % CLIPS_REFRESH_EVERY == 0:
                 await self._refresh_clips()
@@ -161,8 +166,52 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             return await coro
         except HyperDeckCommandError as err:
-            _LOGGER.debug("Could not fetch %s: %s", label, err)
+            self._log_query_rejection(label, err)
             return default
+
+    def _log_query_rejection(self, label: str, err: HyperDeckCommandError) -> None:
+        """Keep everyday answers (no disk, empty timeline) out of the log.
+
+        A fault answer (syntax error, unsupported, internal error, ...) is
+        warned about once per connection and query, not on every poll.
+        """
+        if err.code in FEEDBACK_CODES or label in self._warned_queries:
+            _LOGGER.debug("Could not fetch %s: %s", label, err)
+            return
+        self._warned_queries.add(label)
+        _LOGGER.warning(
+            "HyperDeck %s rejected the status query '%s' with \"%s\"; "
+            "this points at a deck fault or an integration bug",
+            self.client.host,
+            label,
+            sanitize_label(str(err)),
+        )
+
+    @callback
+    def async_report_action(
+        self, action: str, error: HyperDeckCommandError | None = None
+    ) -> None:
+        """Remember the deck's answer to an action for the "Last message" sensor.
+
+        Everyday feedback ("105 no disk") only shows there. Any other
+        rejection is also logged as a warning, since it points at a fault.
+        """
+        message = MESSAGE_OK if error is None else sanitize_label(str(error)) or MESSAGE_OK
+        if error is not None and error.code not in FEEDBACK_CODES:
+            _LOGGER.warning(
+                "HyperDeck %s rejected '%s' with \"%s\"; "
+                "this points at a deck fault or an integration bug",
+                self.client.host,
+                action,
+                message,
+            )
+        elif error is not None:
+            _LOGGER.debug("HyperDeck %s answered '%s' with: %s", self.client.host, action, message)
+        if (message, action) == (self.last_message, self.last_action):
+            return
+        self.last_message = message
+        self.last_action = action
+        self.async_update_listeners()
 
     # ------------------------------------------------------ connect/sync
     async def _connect_and_sync(self) -> None:
@@ -223,8 +272,8 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "clips": clips,
             }
         )
-        self.position_updated_at = dt_util.utcnow()
         self._poll_count = 0
+        self._warned_queries.clear()
         self._mark_available()
 
     async def async_refresh_transport(self) -> None:
@@ -245,11 +294,13 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Could not refresh transport info: %s", err)
             return
         self._merge({"transport": transport})
-        self.position_updated_at = dt_util.utcnow()
 
     async def _refresh_clips(self) -> None:
         try:
             clips = await self.client.get_clips()
+        except HyperDeckCommandError as err:
+            self._log_query_rejection("clips", err)
+            return
         except HyperDeckError as err:
             _LOGGER.debug("Could not refresh clip list: %s", err)
             return
@@ -274,7 +325,6 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         if block.text == "transport info":
             self._merge({"transport": {**self.transport, **block.params}})
-            self.position_updated_at = dt_util.utcnow()
         elif block.text == "slot info":
             slot = (self.data or {}).get("slot") or {}
             self._merge({"slot": {**slot, **block.params}})
@@ -411,13 +461,18 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return max(0, min(tc_frames, duration))
         return tc_frames
 
-    def clip_progress(self) -> float | None:
-        """Progress of the current clip as a percentage (0-100)."""
+    def clip_progress(self) -> int | None:
+        """Progress of the current clip as a whole percentage (0-100).
+
+        Whole percents keep the sensor from changing on every poll (and
+        filling the recorder) on longer clips; a dashboard bar can't show
+        finer steps anyway.
+        """
         pos = self.clip_position_frames()
         dur = self.clip_duration_frames()
         if pos is None or not dur:
             return None
-        return round(min(100.0, max(0.0, pos / dur * 100)), 1)
+        return round(min(100.0, max(0.0, pos / dur * 100)))
 
     def seek_target_timecode(self, within_clip_frame: int) -> str:
         """Absolute timeline timecode for a clip-relative seek target.

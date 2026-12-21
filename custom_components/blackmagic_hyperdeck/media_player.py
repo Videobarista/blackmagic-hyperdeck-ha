@@ -13,8 +13,9 @@ from homeassistant.components.media_player import (
     MediaType,
     RepeatMode,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import HyperDeckConfigEntry
 from .coordinator import HyperDeckCoordinator
@@ -25,6 +26,10 @@ _LOGGER = logging.getLogger(__name__)
 # Deck transport "status" values that represent some form of active
 # playback (as opposed to fully stopped/idle or recording).
 _PLAYING_STATUSES = {"play", "forward", "rewind", "jog", "shuttle"}
+
+# How far (seconds) the deck's real position may drift from what the
+# frontend extrapolates before the reported position is refreshed.
+_POSITION_TOLERANCE = 1.5
 
 
 async def async_setup_entry(
@@ -54,6 +59,49 @@ class HyperDeckMediaPlayer(HyperDeckEntity, MediaPlayerEntity):
     def __init__(self, coordinator: HyperDeckCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_media_player"
+        # Last reported (position in seconds, time, playback rate).
+        self._position_ref: tuple[float, datetime, float] | None = None
+        self._update_position()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update_position()
+        super()._handle_coordinator_update()
+
+    def _update_position(self) -> None:
+        """Refresh the reported position only when it would otherwise be wrong.
+
+        The deck is polled every 2 seconds. Reporting a new position (and
+        timestamp) on every poll would change the entity's attributes each
+        time, and Home Assistant's recorder stores a database row for every
+        such change: tens of thousands of rows a day per deck, even while
+        it sits idle. Instead, as Home Assistant recommends, the position is
+        left alone while the deck does what the frontend already assumes
+        (standing still when not playing, advancing in real time while
+        playing) and is only refreshed on a jump: seek, clip change, play,
+        pause or stop, or a drift of more than a second and a half.
+        """
+        frames = self.coordinator.clip_position_frames()
+        fps = self.coordinator.fps
+        if frames is None or not fps:
+            self._position_ref = None
+            self._attr_media_position = None
+            self._attr_media_position_updated_at = None
+            return
+
+        position = frames / fps
+        now = dt_util.utcnow()
+        # The frontend extrapolates at normal speed while the state is playing.
+        rate = 1.0 if self.state == MediaPlayerState.PLAYING else 0.0
+        if self._position_ref is not None:
+            last_position, last_time, last_rate = self._position_ref
+            expected = last_position + (now - last_time).total_seconds() * last_rate
+            if rate == last_rate and abs(position - expected) <= _POSITION_TOLERANCE:
+                return
+
+        self._position_ref = (position, now, rate)
+        self._attr_media_position = round(position)
+        self._attr_media_position_updated_at = now
 
     # -------------------------------------------------------------- state
     @property
@@ -88,10 +136,8 @@ class HyperDeckMediaPlayer(HyperDeckEntity, MediaPlayerEntity):
         return {
             "recording": c.is_recording,
             "transport_status": c.status,
-            "timecode": c.transport.get("display timecode") or c.transport.get("timecode"),
             "clip_id": c.current_clip_id,
             "playback_speed": c.speed,
-            "clip_progress": c.clip_progress(),
         }
 
     # ----------------------------------------------------- position/media
@@ -106,17 +152,6 @@ class HyperDeckMediaPlayer(HyperDeckEntity, MediaPlayerEntity):
         if frames is None:
             return None
         return round(frames / self.coordinator.fps)
-
-    @property
-    def media_position(self) -> int | None:
-        frames = self.coordinator.clip_position_frames()
-        if frames is None:
-            return None
-        return round(frames / self.coordinator.fps)
-
-    @property
-    def media_position_updated_at(self) -> datetime | None:
-        return self.coordinator.position_updated_at
 
     # -------------------------------------------------------------- source
     @property

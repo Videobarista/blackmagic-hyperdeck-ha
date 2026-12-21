@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -22,6 +22,7 @@ from .entity import HyperDeckEntity
 @dataclass(frozen=True, kw_only=True)
 class HyperDeckSensorDescription(SensorEntityDescription):
     value_fn: Callable[[HyperDeckCoordinator], Any]
+    attributes_fn: Callable[[HyperDeckCoordinator], dict[str, Any]] | None = None
 
 
 def _timecode(c: HyperDeckCoordinator) -> str | None:
@@ -40,6 +41,10 @@ SENSORS: tuple[HyperDeckSensorDescription, ...] = (
         key="timecode",
         translation_key="timecode",
         icon="mdi:timer-outline",
+        # Changes on every poll while the deck plays, and Home Assistant's
+        # recorder stores each change. Off by default; enable it when a
+        # dashboard needs the timecode.
+        entity_registry_enabled_default=False,
         value_fn=_timecode,
     ),
     HyperDeckSensorDescription(
@@ -61,6 +66,16 @@ SENSORS: tuple[HyperDeckSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda c: c.clip_progress(),
+    ),
+    HyperDeckSensorDescription(
+        # The deck's answer to the last action: "ok", or feedback such as
+        # "105 no disk" that would otherwise be invisible.
+        key="last_message",
+        translation_key="last_message",
+        icon="mdi:message-alert-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda c: c.last_message,
+        attributes_fn=lambda c: {"action": c.last_action},
     ),
 )
 
@@ -91,3 +106,9 @@ class HyperDeckSensor(HyperDeckEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value_fn(self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attributes_fn is None:
+            return None
+        return self.entity_description.attributes_fn(self.coordinator)

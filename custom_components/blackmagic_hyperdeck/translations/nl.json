@@ -63,6 +63,14 @@
       },
       "clip_progress": {
         "name": "Clipvoortgang"
+      },
+      "last_message": {
+        "name": "Laatste melding",
+        "state_attributes": {
+          "action": {
+            "name": "Actie"
+          }
+        }
       }
     },
     "switch": {
