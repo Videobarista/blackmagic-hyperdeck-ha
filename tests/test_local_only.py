@@ -3,26 +3,29 @@
 The runtime half of the "Local only" badge: the real protocol client runs
 against a fake deck, and every TCP connection the integration opens during
 the config flow, setup, polling and commands is recorded. All of them must
-go to the host and port entered in the config flow. Real network access is
-blocked in the tests anyway, so anything else would fail. The static half
-is scripts/check_local_only.py, which is tested here as well.
+go to the host and port entered in the config flow, or to the discovered
+deck the user confirmed. Real network access is blocked in the tests anyway,
+so anything else would fail. The static half is scripts/check_local_only.py,
+which is tested here as well.
 """
 
 from __future__ import annotations
 
 import asyncio
 import importlib.util
+from ipaddress import ip_address
 import json
 from pathlib import Path
 import shutil
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from custom_components.blackmagic_hyperdeck.const import DOMAIN
-from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .conftest import HOST, PORT, USER_INPUT
 
@@ -165,6 +168,41 @@ async def test_all_traffic_goes_to_the_deck(hass: HomeAssistant) -> None:
     for expected in ("transport info", "clips get", "stop", "record", "goto: clip id: +1"):
         assert expected in sent, expected
     assert any(command.startswith("goto: timecode: ") for command in sent)
+
+
+async def test_discovery_connects_only_after_confirm(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock
+) -> None:
+    """A discovered deck is not contacted until the user confirms it."""
+    opened: list[tuple[str, int]] = []
+
+    async def _open_connection(host: str, port: int, *args: Any, **kwargs: Any) -> Any:
+        opened.append((host, port))
+        deck = _FakeDeck()
+        return deck.reader, deck
+
+    address = ip_address(HOST)
+    discovery = ZeroconfServiceInfo(
+        ip_address=address,
+        ip_addresses=[address],
+        port=9993,
+        hostname="HyperDeckStudioPro.local.",
+        type="_blackmagic._tcp.local.",
+        name="HyperDeck Studio Pro._blackmagic._tcp.local.",
+        properties={},
+    )
+    with patch.object(asyncio, "open_connection", _open_connection):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_ZEROCONF}, data=discovery
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert opened == []
+
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert opened == [(HOST, PORT)]
 
 
 def test_static_check_passes() -> None:

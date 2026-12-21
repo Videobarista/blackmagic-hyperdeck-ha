@@ -1,5 +1,6 @@
 """Tests for the Blackmagic HyperDeck config flow."""
 
+from ipaddress import ip_address
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -12,9 +13,10 @@ from custom_components.blackmagic_hyperdeck.api import (
     HyperDeckResponse,
 )
 from custom_components.blackmagic_hyperdeck.const import CONF_HOST, CONF_PORT, DOMAIN
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .conftest import HOST, PORT, USER_INPUT
 
@@ -146,3 +148,187 @@ async def test_user_flow_title_is_sanitized(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"].startswith("HyperDeckStudio ")
     assert len(result["title"]) == 64
+
+
+BLACKMAGIC_SERVICE = "_blackmagic._tcp.local."
+BLOCKCFG_SERVICE = "_bmd_blockcfg._tcp.local."
+
+
+def _discovery(
+    host: str = HOST,
+    *,
+    service: str = BLACKMAGIC_SERVICE,
+    name: str = "HyperDeck Studio Pro",
+    hostname: str = "HyperDeckStudioPro.local.",
+) -> ZeroconfServiceInfo:
+    """An mDNS announcement as the decks send it."""
+    address = ip_address(host)
+    return ZeroconfServiceInfo(
+        ip_address=address,
+        ip_addresses=[address],
+        port=9993,
+        hostname=hostname,
+        type=service,
+        name=f"{name}.{service}",
+        properties={},
+    )
+
+
+@pytest.mark.parametrize(
+    ("service", "name", "hostname"),
+    [
+        (BLACKMAGIC_SERVICE, "HyperDeck Studio Pro", "HyperDeckStudioPro.local."),
+        (BLOCKCFG_SERVICE, "HyperDeck Studio HD Mini", "HyperDeck-Studio-HD-Mini.local."),
+    ],
+)
+async def test_zeroconf_flow_success(
+    hass: HomeAssistant,
+    mock_flow_client: MagicMock,
+    mock_setup_entry: AsyncMock,
+    service: str,
+    name: str,
+    hostname: str,
+) -> None:
+    """A discovered deck is offered for confirmation and only then contacted."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=_discovery(service=service, name=name, hostname=hostname),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+    assert result["description_placeholders"] == {"name": name, "host": HOST}
+    mock_flow_client.connect.assert_not_awaited()
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "HyperDeck Studio Pro"
+    assert result["data"] == USER_INPUT
+    assert result["result"].unique_id == f"{HOST}:{PORT}"
+    mock_flow_client.connect.assert_awaited_once()
+    assert len(mock_setup_entry.mock_calls) == 1
+
+
+async def test_zeroconf_confirm_cannot_connect_then_recovers(
+    hass: HomeAssistant, mock_flow_client: MagicMock, mock_setup_entry: AsyncMock
+) -> None:
+    """A discovered deck that does not answer shows an error; retry works."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery()
+    )
+    mock_flow_client.connect.side_effect = HyperDeckConnectionError("unreachable")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+    mock_flow_client.connect.side_effect = None
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_zeroconf_already_configured_by_ip(
+    hass: HomeAssistant,
+    mock_flow_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """A deck that is already set up is not offered again."""
+    mock_config_entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery()
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    mock_flow_client.connect.assert_not_awaited()
+
+
+async def test_zeroconf_already_configured_by_hostname(
+    hass: HomeAssistant, mock_flow_client: MagicMock
+) -> None:
+    """A deck that was added by its .local host name is not offered again."""
+    MockConfigEntry(
+        domain=DOMAIN,
+        title="HyperDeck Studio Pro",
+        data={CONF_HOST: "HyperDeckStudioPro.local", CONF_PORT: PORT},
+        unique_id=f"HyperDeckStudioPro.local:{PORT}",
+        version=2,
+    ).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery()
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_zeroconf_same_deck_on_two_services(
+    hass: HomeAssistant, mock_flow_client: MagicMock
+) -> None:
+    """A deck announced on two services is offered only once."""
+    first = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery()
+    )
+    second = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=_discovery(service=BLOCKCFG_SERVICE),
+    )
+
+    assert first["type"] is FlowResultType.FORM
+    assert second["type"] is FlowResultType.ABORT
+    assert second["reason"] == "already_in_progress"
+
+
+@pytest.mark.parametrize(
+    ("host", "reason"),
+    [("2001:db8::10", "not_ipv4_address"), ("169.254.10.20", "link_local_address")],
+)
+async def test_zeroconf_unusable_address(
+    hass: HomeAssistant, mock_flow_client: MagicMock, host: str, reason: str
+) -> None:
+    """IPv6 and link-local announcements are ignored."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery(host)
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == reason
+    mock_flow_client.connect.assert_not_awaited()
+
+
+async def test_zeroconf_name_is_sanitized(
+    hass: HomeAssistant, mock_flow_client: MagicMock
+) -> None:
+    """An announced name with control characters is cleaned before display."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_ZEROCONF},
+        data=_discovery(name="HyperDeck\x1b[31m Evil"),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"]["name"] == "HyperDeck[31m Evil"
+
+
+async def test_user_flow_wins_over_pending_discovery(
+    hass: HomeAssistant, mock_flow_client: MagicMock, mock_setup_entry: AsyncMock
+) -> None:
+    """Adding a deck by hand while it is also discovered works and clears the offer."""
+    discovered = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_discovery()
+    )
+    assert discovered["type"] is FlowResultType.FORM
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert hass.config_entries.flow.async_progress() == []

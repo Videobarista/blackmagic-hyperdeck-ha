@@ -17,6 +17,7 @@
 Custom integration (HACS) for Blackmagic HyperDeck disk recorders (Studio, Extreme, Shuttle, and older models) via the **HyperDeck Ethernet Protocol** (TCP port 9993).
 
 ## Features
+- **Automatic discovery**: HyperDecks that announce themselves on your network show up in Home Assistant as *Discovered*, ready to add with one click.
 - **Media player** entity with play / pause / stop / next / previous / seek, clip name, and a live progress bar.
 - **Buttons**: Play, Stop, Record, Next clip, Previous clip, Restart clip — for custom dashboard layouts.
 - **Sensors**: Timecode, Current clip, Transport mode, Clip progress (%).
@@ -25,7 +26,7 @@ Custom integration (HACS) for Blackmagic HyperDeck disk recorders (Studio, Extre
 
 ## Requirements
 - HyperDeck with an ethernet connection and network access (port 9993 reachable from Home Assistant).
-- Home Assistant 2024.6 or newer.
+- Home Assistant 2025.1 or newer.
 
 ## Installation (HACS)
 Click the **Open in HACS** button above, or add it by hand:
@@ -33,10 +34,19 @@ Click the **Open in HACS** button above, or add it by hand:
 1. HACS → three dots top right → *Custom repositories*.
 2. Add this repository's URL, category **Integration**.
 3. Install *Blackmagic HyperDeck* and restart Home Assistant.
-4. Settings → Devices & Services → *Add integration* → **Blackmagic HyperDeck**.
-5. Enter the HyperDeck's IP address (port 9993 is the default).
+4. Settings → Devices & Services. Decks on your network usually appear there by themselves under *Discovered*: click **Add** and confirm.
+5. Not listed? *Add integration* → **Blackmagic HyperDeck** and enter the HyperDeck's IP address (port 9993 is the default).
 
 Manual install also works: copy `custom_components/blackmagic_hyperdeck` to your `config/custom_components/` folder.
+
+## Discovery
+HyperDecks announce themselves on the local network with mDNS (Bonjour). Home Assistant's own discovery picks that up and offers the deck under *Discovered*:
+
+- Older decks (such as the HyperDeck Studio Pro) announce `_blackmagic._tcp`; newer ones (such as the HyperDeck Studio HD Mini) announce `_bmd_blockcfg._tcp`. Their web interface (`_http._tcp`) is deliberately not used.
+- A deck is recognised by its announced name, which starts with "HyperDeck" by default. If you renamed a deck, add it by hand with its IP address.
+- Nothing is contacted until you confirm: only then does the integration connect once on port 9993 to read the model name.
+- Decks that are already set up, by IP address or by `.local` host name, are not offered again. A deck announced on two services is offered once.
+- The deck's protocol gives no stable ID that survives an IP change, so give your decks a fixed IP address (or a DHCP reservation). If a deck does move, it is offered again under its new address; delete the old entry.
 
 ## Removal
 1. Settings → Devices & Services → **Blackmagic HyperDeck** → three dots next to each HyperDeck → *Delete*.
@@ -117,7 +127,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 The integration only talks to your HyperDeck, never to the internet or any other service. Two automated checks back the **Local only** badge:
 
 - `scripts/check_local_only.py` (the badge's workflow, standard library only) reads the manifest and the code: local IoT class, no cloud or webhook, no extra Python packages, no listeners or webhooks, no HTTP client at all, connections only from `api.py`, and no hard-coded internet addresses. Every address comes from your configuration.
-- The tests run the real protocol client against a fake deck and record every TCP connection during the config flow, setup, polling and commands, and check that all of them go to the host and port you entered. Real network access is blocked in the tests, so anything else would fail.
+- The tests run the real protocol client against a fake deck and record every TCP connection during the config flow, setup, polling and commands, and check that all of them go to the host and port you entered, or to the discovered deck you confirmed. A discovered deck is not contacted before you confirm it. Real network access is blocked in the tests, so anything else would fail.
+
+Discovery uses Home Assistant's own mDNS listener on your local network; the integration itself still listens on no ports.
 
 The **IoT class** badge shows the class declared in the manifest (`local_push`: the deck pushes changes over the local network).
 

@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Verbinden met HyperDeck",
@@ -11,6 +12,10 @@
           "host": "IP-adres of hostnaam van de HyperDeck in je netwerk.",
           "port": "Poort van het HyperDeck Ethernet-protocol. Laat op 9993 staan, tenzij je zeker weet dat die anders is."
         }
+      },
+      "zeroconf_confirm": {
+        "title": "HyperDeck gevonden",
+        "description": "Wil je {name} ({host}) toevoegen aan Home Assistant?"
       }
     },
     "error": {
@@ -19,7 +24,10 @@
       "unknown": "Onverwachte fout"
     },
     "abort": {
-      "already_configured": "Deze HyperDeck is al geconfigureerd"
+      "already_configured": "Deze HyperDeck is al geconfigureerd",
+      "already_in_progress": "Deze HyperDeck wordt al ingesteld",
+      "not_ipv4_address": "Alleen IPv4-adressen worden ondersteund",
+      "link_local_address": "Link-local-adressen worden niet ondersteund"
     }
   },
   "entity": {

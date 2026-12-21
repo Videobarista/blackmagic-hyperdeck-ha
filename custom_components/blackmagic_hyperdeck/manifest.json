@@ -1,7 +1,9 @@
 {
   "domain": "blackmagic_hyperdeck",
   "name": "Blackmagic HyperDeck",
-  "codeowners": ["@Videobarista"],
+  "codeowners": [
+    "@Videobarista"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/Videobarista/blackmagic-hyperdeck-ha",
@@ -9,5 +11,15 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/Videobarista/blackmagic-hyperdeck-ha/issues",
   "requirements": [],
-  "version": "1.3.1"
+  "version": "1.4.0",
+  "zeroconf": [
+    {
+      "type": "_blackmagic._tcp.local.",
+      "name": "hyperdeck*"
+    },
+    {
+      "type": "_bmd_blockcfg._tcp.local.",
+      "name": "hyperdeck*"
+    }
+  ]
 }

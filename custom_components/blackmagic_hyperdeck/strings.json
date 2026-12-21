@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Connect to HyperDeck",
@@ -11,6 +12,10 @@
           "host": "IP address or hostname of the HyperDeck on your network.",
           "port": "HyperDeck Ethernet Protocol port. Leave at 9993 unless you know it differs."
         }
+      },
+      "zeroconf_confirm": {
+        "title": "HyperDeck found",
+        "description": "Do you want to add {name} ({host}) to Home Assistant?"
       }
     },
     "error": {
@@ -19,7 +24,10 @@
       "unknown": "Unexpected error"
     },
     "abort": {
-      "already_configured": "This HyperDeck is already configured"
+      "already_configured": "This HyperDeck is already configured",
+      "already_in_progress": "Setup of this HyperDeck is already in progress",
+      "not_ipv4_address": "Only IPv4 addresses are supported",
+      "link_local_address": "Link-local addresses are not supported"
     }
   },
   "entity": {
