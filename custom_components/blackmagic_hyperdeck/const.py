@@ -36,6 +36,13 @@ CLIPS_REFRESH_EVERY = 15  # ~every 30s at POLL_INTERVAL=2
 CONF_HOST = "host"
 CONF_PORT = "port"
 
+# Option: what the clip progress sensor shows.
+CONF_PROGRESS_FORMAT = "progress_format"
+PROGRESS_PERCENT = "percent"  # 0-100 %
+PROGRESS_ELAPSED = "elapsed"  # time into the clip, counting up (HH:MM:SS)
+PROGRESS_REMAINING = "remaining"  # time left in the clip, counting down (HH:MM:SS)
+PROGRESS_FORMATS = [PROGRESS_PERCENT, PROGRESS_ELAPSED, PROGRESS_REMAINING]
+
 MANUFACTURER = "Blackmagic Design"
 
 # State of the "Last message" sensor when the deck accepted the last action.

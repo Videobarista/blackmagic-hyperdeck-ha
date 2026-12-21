@@ -6,16 +6,24 @@
         "title": "Connect to HyperDeck",
         "data": {
           "host": "Host (IP address)",
-          "port": "Port"
+          "port": "Port",
+          "progress_format": "Clip progress shows"
         },
         "data_description": {
           "host": "IP address or hostname of the HyperDeck on your network.",
-          "port": "HyperDeck Ethernet Protocol port. Leave at 9993 unless you know it differs."
+          "port": "HyperDeck Ethernet Protocol port. Leave at 9993 unless you know it differs.",
+          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
         }
       },
       "zeroconf_confirm": {
         "title": "HyperDeck found",
-        "description": "Do you want to add {name} ({host}) to Home Assistant?"
+        "description": "Do you want to add {name} ({host}) to Home Assistant?",
+        "data": {
+          "progress_format": "Clip progress shows"
+        },
+        "data_description": {
+          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
+        }
       }
     },
     "error": {
@@ -71,6 +79,12 @@
             "name": "Action"
           }
         }
+      },
+      "clip_elapsed": {
+        "name": "Clip elapsed"
+      },
+      "clip_remaining": {
+        "name": "Clip remaining"
       }
     },
     "switch": {
@@ -79,6 +93,28 @@
       },
       "single_clip": {
         "name": "Loop single clip"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HyperDeck options",
+        "data": {
+          "progress_format": "Clip progress shows"
+        },
+        "data_description": {
+          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history."
+        }
+      }
+    }
+  },
+  "selector": {
+    "progress_format": {
+      "options": {
+        "percent": "Percentage (0-100 %)",
+        "elapsed": "Elapsed time, counting up",
+        "remaining": "Remaining time, counting down"
       }
     }
   }

@@ -20,7 +20,7 @@ Custom integration (HACS) for Blackmagic HyperDeck disk recorders (Studio, Extre
 - **Automatic discovery**: HyperDecks that announce themselves on your network show up in Home Assistant as *Discovered*, ready to add with one click.
 - **Media player** entity with play / pause / stop / next / previous / seek, clip name, and a live progress bar.
 - **Buttons**: Play, Stop, Record, Next clip, Previous clip, Restart clip — for custom dashboard layouts.
-- **Sensors**: Current clip, Transport mode, Clip progress (%), Last message (see [Deck messages](#deck-messages)), and Timecode (off by default, see [Database friendly](#database-friendly)).
+- **Sensors**: Current clip, Transport mode, Clip progress (percentage, or elapsed/remaining time, see [Options](#options)), Last message (see [Deck messages](#deck-messages)), and Timecode (off by default, see [Database friendly](#database-friendly)).
 - **Switches**: Loop timeline, Loop single clip.
 - **Real-time updates** via the protocol's own asynchronous notifications (`notify: transport/slot/configuration`), with a light poll (every 2 s) as a supplement for the timecode — the HyperDeck deliberately isn't asked to push that as its own notification (that would send a message on every single frame and clog the connection).
 
@@ -34,10 +34,17 @@ Click the **Open in HACS** button above, or add it by hand:
 1. HACS → three dots top right → *Custom repositories*.
 2. Add this repository's URL, category **Integration**.
 3. Install *Blackmagic HyperDeck* and restart Home Assistant.
-4. Settings → Devices & Services. Decks on your network usually appear there by themselves under *Discovered*: click **Add** and confirm.
-5. Not listed? *Add integration* → **Blackmagic HyperDeck** and enter the HyperDeck's IP address (port 9993 is the default).
+4. Settings → Devices & Services. Decks on your network usually appear there by themselves under *Discovered*: click **Add**, choose how clip progress is shown (see [Options](#options)) and confirm.
+5. Not listed? *Add integration* → **Blackmagic HyperDeck**, enter the HyperDeck's IP address (port 9993 is the default) and choose how clip progress is shown.
 
 Manual install also works: copy `custom_components/blackmagic_hyperdeck` to your `config/custom_components/` folder.
+
+## Options
+Asked when you add a deck (also when adding a discovered one), and changeable at any time under Settings → Devices & Services → **Blackmagic HyperDeck** → *Configure* (per deck):
+
+- **Clip progress shows**: *Percentage* (0–100 %, the default), *Elapsed time* counting up, or *Remaining time* counting down to `00:00:00` (both as `HH:MM:SS`). The sensor keeps its entity ID when you switch, so dashboards keep working; only its name follows the choice (Clip progress, Clip elapsed or Clip remaining). Elapsed and remaining time update every 2 seconds while the deck plays.
+
+Switching away from *Percentage* ends the sensor's long-term statistics; Home Assistant then offers to clean up the old statistics under Developer tools → Statistics.
 
 ## Discovery
 HyperDecks announce themselves on the local network with mDNS (Bonjour). Home Assistant's own discovery picks that up and offers the deck under *Discovered*:
@@ -108,7 +115,7 @@ Home Assistant's recorder stores a database row for every change of an entity, s
 
 - The media player reports its playback position only when the deck jumps, not on every poll; the frontend moves the progress bar by itself in between. A deck that sits idle causes no database writes at all.
 - The **Timecode** sensor is disabled by default, because it changes on every poll while the deck plays. Enable it under the device's entities if a dashboard needs it. Decks that were added before version 1.5.0 keep it enabled; disable it there by hand if you don't use it.
-- **Clip progress** is reported in whole percents.
+- **Clip progress** as a percentage is reported in whole percents. Elapsed or remaining time (see [Options](#options)) changes on every poll while the deck plays, like the Timecode sensor; choose it when you need it.
 - The timecode and clip progress are no longer repeated as media player attributes; use the sensors instead.
 - Record starts recording on the active media. Be careful with the record button on shared dashboards.
 - When the deck is unreachable (powered off, unplugged, network down), the media player shows **Off** rather than the grey "Unavailable" badge - a HyperDeck being off is an expected, normal state, not an integration error. This also applies when the deck is already off while Home Assistant starts: setup does not fail, and the integration keeps reconnecting every 10 seconds in the background. Buttons, switches, and sensors show as unavailable while disconnected, since there's nothing to press or display for those. Going offline and coming back are each logged once at info level, not as errors.

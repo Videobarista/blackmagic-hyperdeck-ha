@@ -12,7 +12,12 @@ from custom_components.blackmagic_hyperdeck.api import (
     HyperDeckError,
     HyperDeckResponse,
 )
-from custom_components.blackmagic_hyperdeck.const import CONF_HOST, CONF_PORT, DOMAIN
+from custom_components.blackmagic_hyperdeck.const import (
+    CONF_HOST,
+    CONF_PORT,
+    CONF_PROGRESS_FORMAT,
+    DOMAIN,
+)
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -39,9 +44,27 @@ async def test_user_flow_success(
     assert result["title"] == "HyperDeck Studio Pro"
     assert result["data"] == USER_INPUT
     assert result["result"].unique_id == f"{HOST}:{PORT}"
+    assert result["result"].options == {CONF_PROGRESS_FORMAT: "percent"}
     mock_flow_client.connect.assert_awaited_once()
     mock_flow_client.disconnect.assert_awaited_once()
     assert len(mock_setup_entry.mock_calls) == 1
+
+
+async def test_user_flow_asks_progress_format(
+    hass: HomeAssistant, mock_flow_client: MagicMock, mock_setup_entry: AsyncMock
+) -> None:
+    """The clip progress choice is part of adding a deck, not hidden in Configure."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert CONF_PROGRESS_FORMAT in result["data_schema"].schema
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_PROGRESS_FORMAT: "remaining"}
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == USER_INPUT
+    assert result["result"].options == {CONF_PROGRESS_FORMAT: "remaining"}
 
 
 async def test_user_flow_title_fallback(
@@ -199,15 +222,19 @@ async def test_zeroconf_flow_success(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "zeroconf_confirm"
     assert result["description_placeholders"] == {"name": name, "host": HOST}
+    assert CONF_PROGRESS_FORMAT in result["data_schema"].schema
     mock_flow_client.connect.assert_not_awaited()
 
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "elapsed"}
+    )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "HyperDeck Studio Pro"
     assert result["data"] == USER_INPUT
     assert result["result"].unique_id == f"{HOST}:{PORT}"
+    assert result["result"].options == {CONF_PROGRESS_FORMAT: "elapsed"}
     mock_flow_client.connect.assert_awaited_once()
     assert len(mock_setup_entry.mock_calls) == 1
 
@@ -332,3 +359,31 @@ async def test_user_flow_wins_over_pending_discovery(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert hass.config_entries.flow.async_progress() == []
+
+
+async def test_options_flow_sets_progress_format(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Configure offers percentage (default), elapsed and remaining time."""
+    mock_config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "remaining"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options == {CONF_PROGRESS_FORMAT: "remaining"}
+
+
+async def test_options_flow_rejects_unknown_format(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Only the three formats are accepted."""
+    mock_config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    with pytest.raises(vol.Invalid):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_PROGRESS_FORMAT: "frames"}
+        )

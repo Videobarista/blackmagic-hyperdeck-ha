@@ -6,8 +6,19 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
@@ -16,16 +27,41 @@ from .api import (
     HyperDeckError,
     sanitize_label,
 )
-from .const import CONF_HOST, CONF_PORT, DEFAULT_PORT, DOMAIN
+from .const import (
+    CONF_HOST,
+    CONF_PORT,
+    CONF_PROGRESS_FORMAT,
+    DEFAULT_PORT,
+    DOMAIN,
+    PROGRESS_FORMATS,
+    PROGRESS_PERCENT,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+
+def _progress_field(default: str = PROGRESS_PERCENT) -> dict[vol.Marker, SelectSelector]:
+    """The 'clip progress shows' choice, asked when adding and under Configure."""
+    return {
+        vol.Required(CONF_PROGRESS_FORMAT, default=default): SelectSelector(
+            SelectSelectorConfig(
+                options=PROGRESS_FORMATS,
+                translation_key=CONF_PROGRESS_FORMAT,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
+    }
+
 
 DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
         vol.Optional(CONF_PORT, default=DEFAULT_PORT): cv.port,
+        **_progress_field(),
     }
 )
+CONFIRM_SCHEMA = vol.Schema(_progress_field())
 
 
 def _valid_host(host: str) -> bool:
@@ -48,6 +84,12 @@ class HyperDeckConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the config flow."""
 
     VERSION = 2  # bumped: v1 config entries pointed at the REST port (80)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> HyperDeckOptionsFlow:
+        """Settings that can be changed later via Configure."""
+        return HyperDeckOptionsFlow()
 
     def __init__(self) -> None:
         """Remember a discovered deck between the discovery and confirm steps."""
@@ -94,11 +136,14 @@ class HyperDeckConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_create_entry(
                         title=title,
                         data={CONF_HOST: host, CONF_PORT: port},
+                        options={CONF_PROGRESS_FORMAT: user_input[CONF_PROGRESS_FORMAT]},
                     )
                 errors["base"] = error
 
         return self.async_show_form(
-            step_id="user", data_schema=DATA_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(DATA_SCHEMA, user_input),
+            errors=errors,
         )
 
     async def async_step_zeroconf(
@@ -131,7 +176,11 @@ class HyperDeckConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_zeroconf_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask the user to confirm adding a discovered HyperDeck."""
+        """Ask the user to confirm adding a discovered HyperDeck.
+
+        Not a one-click confirm: the form also shows the clip progress
+        choice, so people see that option exists before the deck is added.
+        """
         errors: dict[str, str] = {}
         host = self._discovered_host
         if user_input is not None:
@@ -140,12 +189,28 @@ class HyperDeckConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title=title,
                     data={CONF_HOST: host, CONF_PORT: DEFAULT_PORT},
+                    options={CONF_PROGRESS_FORMAT: user_input[CONF_PROGRESS_FORMAT]},
                 )
             errors["base"] = error
 
-        self._set_confirm_only()
         return self.async_show_form(
             step_id="zeroconf_confirm",
+            data_schema=self.add_suggested_values_to_schema(CONFIRM_SCHEMA, user_input),
             description_placeholders={"name": self._discovered_name, "host": host},
             errors=errors,
+        )
+
+
+class HyperDeckOptionsFlow(OptionsFlow):
+    """Change how a HyperDeck is shown, without re-adding it."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        current = self.config_entry.options.get(CONF_PROGRESS_FORMAT, PROGRESS_PERCENT)
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(_progress_field(current))
         )

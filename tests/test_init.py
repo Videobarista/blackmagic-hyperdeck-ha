@@ -9,7 +9,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
-from custom_components.blackmagic_hyperdeck.const import DOMAIN
+from custom_components.blackmagic_hyperdeck.const import CONF_PROGRESS_FORMAT, DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_OFF, STATE_UNAVAILABLE
 from homeassistant.core import Event, HomeAssistant
@@ -227,3 +227,60 @@ async def test_position_refreshes_when_playback_stops(
 
         assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
         await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("progress_format", "state", "name"),
+    [
+        ("percent", "17", "Clip progress"),
+        ("elapsed", "00:00:10", "Clip elapsed"),
+        ("remaining", "00:00:50", "Clip remaining"),
+    ],
+)
+async def test_progress_format_option(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_online_deck: MagicMock,
+    progress_format: str,
+    state: str,
+    name: str,
+) -> None:
+    """The clip progress sensor follows the option chosen under Configure."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={CONF_PROGRESS_FORMAT: progress_format}
+    )
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    sensor = hass.states.get(
+        _entity_id(hass, "sensor", f"{mock_config_entry.entry_id}_clip_progress")
+    )
+    assert sensor.state == state  # 10 s into a 60 s clip
+    assert sensor.attributes["friendly_name"].endswith(name)
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_changing_the_option_reloads_the_sensor(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_online_deck: MagicMock
+) -> None:
+    """Switching to a countdown keeps the same entity, now counting down."""
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    sensor_id = _entity_id(hass, "sensor", f"{mock_config_entry.entry_id}_clip_progress")
+    assert hass.states.get(sensor_id).state == "17"
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "remaining"}
+    )
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(sensor_id).state == "00:00:50"
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()

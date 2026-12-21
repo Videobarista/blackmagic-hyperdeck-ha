@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -47,6 +48,13 @@ _LOGGER = logging.getLogger(__name__)
 
 def _bool(value: str | None) -> bool:
     return (value or "").strip().lower() == "true"
+
+
+def _hms(seconds: int) -> str:
+    """Format whole seconds as HH:MM:SS."""
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -460,6 +468,21 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if duration:
             return max(0, min(tc_frames, duration))
         return tc_frames
+
+    def clip_elapsed(self) -> str | None:
+        """Time into the current clip as HH:MM:SS, counting up."""
+        pos = self.clip_position_frames()
+        if pos is None or not self.fps:
+            return None
+        return _hms(math.floor(max(0, pos) / self.fps))
+
+    def clip_remaining(self) -> str | None:
+        """Time left in the current clip as HH:MM:SS, counting down to 00:00:00."""
+        pos = self.clip_position_frames()
+        dur = self.clip_duration_frames()
+        if pos is None or not dur or not self.fps:
+            return None
+        return _hms(math.ceil(max(0, dur - pos) / self.fps))
 
     def clip_progress(self) -> int | None:
         """Progress of the current clip as a whole percentage (0-100).
