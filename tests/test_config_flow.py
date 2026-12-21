@@ -58,13 +58,13 @@ async def test_user_flow_asks_progress_format(
     assert CONF_PROGRESS_FORMAT in result["data_schema"].schema
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, CONF_PROGRESS_FORMAT: "remaining"}
+        result["flow_id"], {**USER_INPUT, CONF_PROGRESS_FORMAT: "timecode"}
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == USER_INPUT
-    assert result["result"].options == {CONF_PROGRESS_FORMAT: "remaining"}
+    assert result["result"].options == {CONF_PROGRESS_FORMAT: "timecode"}
 
 
 async def test_user_flow_title_fallback(
@@ -226,7 +226,7 @@ async def test_zeroconf_flow_success(
     mock_flow_client.connect.assert_not_awaited()
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_PROGRESS_FORMAT: "elapsed"}
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "timecode"}
     )
     await hass.async_block_till_done()
 
@@ -234,7 +234,7 @@ async def test_zeroconf_flow_success(
     assert result["title"] == "HyperDeck Studio Pro"
     assert result["data"] == USER_INPUT
     assert result["result"].unique_id == f"{HOST}:{PORT}"
-    assert result["result"].options == {CONF_PROGRESS_FORMAT: "elapsed"}
+    assert result["result"].options == {CONF_PROGRESS_FORMAT: "timecode"}
     mock_flow_client.connect.assert_awaited_once()
     assert len(mock_setup_entry.mock_calls) == 1
 
@@ -364,26 +364,40 @@ async def test_user_flow_wins_over_pending_discovery(
 async def test_options_flow_sets_progress_format(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry
 ) -> None:
-    """Configure offers percentage (default), elapsed and remaining time."""
+    """Configure offers percentage (default) and timecode."""
     mock_config_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "init"
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_PROGRESS_FORMAT: "remaining"}
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "timecode"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert mock_config_entry.options == {CONF_PROGRESS_FORMAT: "remaining"}
+    assert mock_config_entry.options == {CONF_PROGRESS_FORMAT: "timecode"}
+
+
+async def test_options_flow_maps_older_choices(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """'elapsed'/'remaining' from v1.5.0-v1.5.1 show up as timecode."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={CONF_PROGRESS_FORMAT: "remaining"}
+    )
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    schema = result["data_schema"].schema
+    marker = next(key for key in schema if key == CONF_PROGRESS_FORMAT)
+    assert marker.default() == "timecode"
 
 
 async def test_options_flow_rejects_unknown_format(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry
 ) -> None:
-    """Only the three formats are accepted."""
+    """Only percentage and timecode are accepted."""
     mock_config_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     with pytest.raises(vol.Invalid):
         await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_PROGRESS_FORMAT: "frames"}
+            result["flow_id"], {CONF_PROGRESS_FORMAT: "elapsed"}
         )

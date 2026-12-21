@@ -230,11 +230,12 @@ async def test_position_refreshes_when_playback_stops(
 
 
 @pytest.mark.parametrize(
-    ("progress_format", "state", "name"),
+    ("progress_format", "up", "up_name", "down", "down_name"),
     [
-        ("percent", "17", "Clip progress"),
-        ("elapsed", "00:00:10", "Clip elapsed"),
-        ("remaining", "00:00:50", "Clip remaining"),
+        ("percent", "17", "Clip progress", "83", "Clip progress remaining"),
+        ("timecode", "00:00:10", "Clip elapsed", "00:00:50", "Clip remaining"),
+        # Stored by v1.5.0/v1.5.1, now treated as timecode.
+        ("remaining", "00:00:10", "Clip elapsed", "00:00:50", "Clip remaining"),
     ],
 )
 async def test_progress_format_option(
@@ -242,22 +243,48 @@ async def test_progress_format_option(
     mock_config_entry: MockConfigEntry,
     mock_online_deck: MagicMock,
     progress_format: str,
-    state: str,
-    name: str,
+    up: str,
+    up_name: str,
+    down: str,
+    down_name: str,
 ) -> None:
-    """The clip progress sensor follows the option chosen under Configure."""
+    """Each format gives a sensor counting up and one counting down (10 s of 60 s)."""
     mock_config_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         mock_config_entry, options={CONF_PROGRESS_FORMAT: progress_format}
     )
+    entry_id = mock_config_entry.entry_id
+    # Turn the countdown on before setup, as a user would in the entity list.
+    er.async_get(hass).async_get_or_create(
+        "sensor", DOMAIN, f"{entry_id}_clip_remaining", config_entry=mock_config_entry
+    )
+    assert await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+
+    counting_up = hass.states.get(_entity_id(hass, "sensor", f"{entry_id}_clip_progress"))
+    assert counting_up.state == up
+    assert counting_up.attributes["friendly_name"].endswith(up_name)
+    counting_down = hass.states.get(_entity_id(hass, "sensor", f"{entry_id}_clip_remaining"))
+    assert counting_down.state == down
+    assert counting_down.attributes["friendly_name"].endswith(down_name)
+
+    assert await hass.config_entries.async_unload(entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_countdown_is_disabled_by_default(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_online_deck: MagicMock
+) -> None:
+    """The counting-down sensor exists but starts disabled."""
+    mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    sensor = hass.states.get(
-        _entity_id(hass, "sensor", f"{mock_config_entry.entry_id}_clip_progress")
-    )
-    assert sensor.state == state  # 10 s into a 60 s clip
-    assert sensor.attributes["friendly_name"].endswith(name)
+    entity_id = _entity_id(hass, "sensor", f"{mock_config_entry.entry_id}_clip_remaining")
+    entry = er.async_get(hass).async_get(entity_id)
+    assert entry is not None
+    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(entity_id) is None
 
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -266,7 +293,7 @@ async def test_progress_format_option(
 async def test_changing_the_option_reloads_the_sensor(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, mock_online_deck: MagicMock
 ) -> None:
-    """Switching to a countdown keeps the same entity, now counting down."""
+    """Switching to timecode keeps the same entity, now in HH:MM:SS."""
     mock_config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
@@ -275,12 +302,12 @@ async def test_changing_the_option_reloads_the_sensor(
 
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_PROGRESS_FORMAT: "remaining"}
+        result["flow_id"], {CONF_PROGRESS_FORMAT: "timecode"}
     )
     await hass.async_block_till_done()
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
-    assert hass.states.get(sensor_id).state == "00:00:50"
+    assert hass.states.get(sensor_id).state == "00:00:10"
 
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()

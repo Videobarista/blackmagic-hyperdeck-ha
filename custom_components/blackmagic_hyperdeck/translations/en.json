@@ -7,22 +7,22 @@
         "data": {
           "host": "Host (IP address)",
           "port": "Port",
-          "progress_format": "Clip progress shows"
+          "progress_format": "Clip progress shown as"
         },
         "data_description": {
           "host": "IP address or hostname of the HyperDeck on your network.",
           "port": "HyperDeck Ethernet Protocol port. Leave at 9993 unless you know it differs.",
-          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
+          "progress_format": "Percentage: 0-100 %. Timecode: HH:MM:SS. The deck itself counts in HH:MM:SS:FF, but Home Assistant reads it every 2 seconds, so frames are left out. Either way you get a sensor counting up and one counting down; the countdown is disabled by default, enable it in the device's entities when you need it. Timecode updates every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
         }
       },
       "zeroconf_confirm": {
         "title": "HyperDeck found",
         "description": "Do you want to add {name} ({host}) to Home Assistant?",
         "data": {
-          "progress_format": "Clip progress shows"
+          "progress_format": "Clip progress shown as"
         },
         "data_description": {
-          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
+          "progress_format": "Percentage: 0-100 %. Timecode: HH:MM:SS. The deck itself counts in HH:MM:SS:FF, but Home Assistant reads it every 2 seconds, so frames are left out. Either way you get a sensor counting up and one counting down; the countdown is disabled by default, enable it in the device's entities when you need it. Timecode updates every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
         }
       }
     },
@@ -85,6 +85,9 @@
       },
       "clip_remaining": {
         "name": "Clip remaining"
+      },
+      "clip_progress_remaining": {
+        "name": "Clip progress remaining"
       }
     },
     "switch": {
@@ -101,10 +104,10 @@
       "init": {
         "title": "HyperDeck options",
         "data": {
-          "progress_format": "Clip progress shows"
+          "progress_format": "Clip progress shown as"
         },
         "data_description": {
-          "progress_format": "Percentage changes least often. Elapsed and remaining time (HH:MM:SS) update every 2 seconds while the deck plays, which adds more rows to Home Assistant's history."
+          "progress_format": "Percentage: 0-100 %. Timecode: HH:MM:SS. The deck itself counts in HH:MM:SS:FF, but Home Assistant reads it every 2 seconds, so frames are left out. Either way you get a sensor counting up and one counting down; the countdown is disabled by default, enable it in the device's entities when you need it. Timecode updates every 2 seconds while the deck plays, which adds more rows to Home Assistant's history. You can change this later under Configure."
         }
       }
     }
@@ -113,8 +116,7 @@
     "progress_format": {
       "options": {
         "percent": "Percentage (0-100 %)",
-        "elapsed": "Elapsed time, counting up",
-        "remaining": "Remaining time, counting down"
+        "timecode": "Timecode (HH:MM:SS)"
       }
     }
   }

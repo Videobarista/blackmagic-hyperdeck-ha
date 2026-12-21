@@ -9,6 +9,9 @@ broadly-compatible choice for a public HACS integration.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 DOMAIN = "blackmagic_hyperdeck"
 
 DEFAULT_PORT = 9993
@@ -36,12 +39,23 @@ CLIPS_REFRESH_EVERY = 15  # ~every 30s at POLL_INTERVAL=2
 CONF_HOST = "host"
 CONF_PORT = "port"
 
-# Option: what the clip progress sensor shows.
+# Option: how clip progress is shown. Each format gets a sensor counting up
+# and one counting down (the countdown is disabled by default).
 CONF_PROGRESS_FORMAT = "progress_format"
 PROGRESS_PERCENT = "percent"  # 0-100 %
-PROGRESS_ELAPSED = "elapsed"  # time into the clip, counting up (HH:MM:SS)
-PROGRESS_REMAINING = "remaining"  # time left in the clip, counting down (HH:MM:SS)
-PROGRESS_FORMATS = [PROGRESS_PERCENT, PROGRESS_ELAPSED, PROGRESS_REMAINING]
+PROGRESS_TIMECODE = "timecode"  # HH:MM:SS
+PROGRESS_FORMATS = [PROGRESS_PERCENT, PROGRESS_TIMECODE]
+# Values stored by v1.5.0/v1.5.1, which offered elapsed and remaining time
+# as separate choices; both are timecode now.
+LEGACY_TIMECODE_FORMATS = frozenset({"elapsed", "remaining"})
+
+
+def progress_format(options: Mapping[str, Any]) -> str:
+    """The chosen progress format, with values from older versions mapped."""
+    value = str(options.get(CONF_PROGRESS_FORMAT, PROGRESS_PERCENT))
+    if value in LEGACY_TIMECODE_FORMATS:
+        return PROGRESS_TIMECODE
+    return value if value in PROGRESS_FORMATS else PROGRESS_PERCENT
 
 MANUFACTURER = "Blackmagic Design"
 

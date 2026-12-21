@@ -484,6 +484,11 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         return _hms(math.ceil(max(0, dur - pos) / self.fps))
 
+    def clip_progress_remaining(self) -> int | None:
+        """What is left of the current clip as a whole percentage (100-0)."""
+        progress = self.clip_progress()
+        return None if progress is None else 100 - progress
+
     def clip_progress(self) -> int | None:
         """Progress of the current clip as a whole percentage (0-100).
 

@@ -7,22 +7,22 @@
         "data": {
           "host": "Host (IP-adres)",
           "port": "Poort",
-          "progress_format": "Clipvoortgang toont"
+          "progress_format": "Clipvoortgang tonen als"
         },
         "data_description": {
           "host": "IP-adres of hostnaam van de HyperDeck in je netwerk.",
           "port": "Poort van het HyperDeck Ethernet-protocol. Laat op 9993 staan, tenzij je zeker weet dat die anders is.",
-          "progress_format": "Percentage verandert het minst vaak. Verstreken en resterende tijd (UU:MM:SS) worden elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert. Je kunt dit later wijzigen via Configureren."
+          "progress_format": "Percentage: 0-100 %. Tijdcode: UU:MM:SS. Het deck zelf telt in UU:MM:SS:FF, maar Home Assistant leest dat elke 2 seconden uit, dus de frames vallen weg. In beide gevallen krijg je een sensor die optelt en een die aftelt; de aftellende staat standaard uit, zet hem aan bij de entiteiten van het apparaat als je hem nodig hebt. Tijdcode wordt elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert. Je kunt dit later wijzigen via Configureren."
         }
       },
       "zeroconf_confirm": {
         "title": "HyperDeck gevonden",
         "description": "Wil je {name} ({host}) toevoegen aan Home Assistant?",
         "data": {
-          "progress_format": "Clipvoortgang toont"
+          "progress_format": "Clipvoortgang tonen als"
         },
         "data_description": {
-          "progress_format": "Percentage verandert het minst vaak. Verstreken en resterende tijd (UU:MM:SS) worden elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert. Je kunt dit later wijzigen via Configureren."
+          "progress_format": "Percentage: 0-100 %. Tijdcode: UU:MM:SS. Het deck zelf telt in UU:MM:SS:FF, maar Home Assistant leest dat elke 2 seconden uit, dus de frames vallen weg. In beide gevallen krijg je een sensor die optelt en een die aftelt; de aftellende staat standaard uit, zet hem aan bij de entiteiten van het apparaat als je hem nodig hebt. Tijdcode wordt elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert. Je kunt dit later wijzigen via Configureren."
         }
       }
     },
@@ -85,6 +85,9 @@
       },
       "clip_remaining": {
         "name": "Clip resterend"
+      },
+      "clip_progress_remaining": {
+        "name": "Clipvoortgang resterend"
       }
     },
     "switch": {
@@ -101,10 +104,10 @@
       "init": {
         "title": "HyperDeck-opties",
         "data": {
-          "progress_format": "Clipvoortgang toont"
+          "progress_format": "Clipvoortgang tonen als"
         },
         "data_description": {
-          "progress_format": "Percentage verandert het minst vaak. Verstreken en resterende tijd (UU:MM:SS) worden elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert."
+          "progress_format": "Percentage: 0-100 %. Tijdcode: UU:MM:SS. Het deck zelf telt in UU:MM:SS:FF, maar Home Assistant leest dat elke 2 seconden uit, dus de frames vallen weg. In beide gevallen krijg je een sensor die optelt en een die aftelt; de aftellende staat standaard uit, zet hem aan bij de entiteiten van het apparaat als je hem nodig hebt. Tijdcode wordt elke 2 seconden bijgewerkt zolang het deck speelt, wat meer regels in de geschiedenis van Home Assistant oplevert. Je kunt dit later wijzigen via Configureren."
         }
       }
     }
@@ -113,8 +116,7 @@
     "progress_format": {
       "options": {
         "percent": "Percentage (0-100 %)",
-        "elapsed": "Verstreken tijd, optellend",
-        "remaining": "Resterende tijd, aftellend"
+        "timecode": "Tijdcode (UU:MM:SS)"
       }
     }
   }

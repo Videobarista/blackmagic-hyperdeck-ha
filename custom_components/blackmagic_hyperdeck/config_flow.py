@@ -35,6 +35,7 @@ from .const import (
     DOMAIN,
     PROGRESS_FORMATS,
     PROGRESS_PERCENT,
+    progress_format,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -210,7 +211,7 @@ class HyperDeckOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
 
-        current = self.config_entry.options.get(CONF_PROGRESS_FORMAT, PROGRESS_PERCENT)
+        current = progress_format(self.config_entry.options)
         return self.async_show_form(
             step_id="init", data_schema=vol.Schema(_progress_field(current))
         )

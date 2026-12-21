@@ -15,12 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HyperDeckConfigEntry
-from .const import (
-    CONF_PROGRESS_FORMAT,
-    PROGRESS_ELAPSED,
-    PROGRESS_PERCENT,
-    PROGRESS_REMAINING,
-)
+from .const import PROGRESS_PERCENT, PROGRESS_TIMECODE, progress_format
 from .coordinator import HyperDeckCoordinator
 from .entity import HyperDeckEntity
 
@@ -77,30 +72,46 @@ SENSORS: tuple[HyperDeckSensorDescription, ...] = (
     ),
 )
 
-# The clip progress sensor, in the format chosen under Configure. All three
-# share one unique ID, so switching keeps the same entity (and entity ID).
-# Elapsed and remaining change on every poll while the deck plays, so each
-# poll adds a row to the recorder; the percentage changes far less often.
-PROGRESS_SENSORS: dict[str, HyperDeckSensorDescription] = {
-    PROGRESS_PERCENT: HyperDeckSensorDescription(
-        key="clip_progress",
-        translation_key="clip_progress",
-        icon="mdi:progress-clock",
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda c: c.clip_progress(),
+# Clip progress in the format chosen when adding the deck (or under
+# Configure): a sensor counting up and one counting down. The countdown is
+# disabled by default. Both formats use the same two unique IDs, so switching
+# keeps the same entities (and entity IDs). Timecode changes on every poll
+# while the deck plays, so each poll adds a row to the recorder; the
+# percentage changes far less often.
+PROGRESS_SENSORS: dict[str, tuple[HyperDeckSensorDescription, HyperDeckSensorDescription]] = {
+    PROGRESS_PERCENT: (
+        HyperDeckSensorDescription(
+            key="clip_progress",
+            translation_key="clip_progress",
+            icon="mdi:progress-clock",
+            native_unit_of_measurement=PERCENTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            value_fn=lambda c: c.clip_progress(),
+        ),
+        HyperDeckSensorDescription(
+            key="clip_remaining",
+            translation_key="clip_progress_remaining",
+            icon="mdi:progress-clock",
+            native_unit_of_measurement=PERCENTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            entity_registry_enabled_default=False,
+            value_fn=lambda c: c.clip_progress_remaining(),
+        ),
     ),
-    PROGRESS_ELAPSED: HyperDeckSensorDescription(
-        key="clip_progress",
-        translation_key="clip_elapsed",
-        icon="mdi:timer-play-outline",
-        value_fn=lambda c: c.clip_elapsed(),
-    ),
-    PROGRESS_REMAINING: HyperDeckSensorDescription(
-        key="clip_progress",
-        translation_key="clip_remaining",
-        icon="mdi:timer-sand",
-        value_fn=lambda c: c.clip_remaining(),
+    PROGRESS_TIMECODE: (
+        HyperDeckSensorDescription(
+            key="clip_progress",
+            translation_key="clip_elapsed",
+            icon="mdi:timer-play-outline",
+            value_fn=lambda c: c.clip_elapsed(),
+        ),
+        HyperDeckSensorDescription(
+            key="clip_remaining",
+            translation_key="clip_remaining",
+            icon="mdi:timer-sand",
+            entity_registry_enabled_default=False,
+            value_fn=lambda c: c.clip_remaining(),
+        ),
     ),
 }
 
@@ -111,12 +122,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    progress = PROGRESS_SENSORS.get(
-        entry.options.get(CONF_PROGRESS_FORMAT, PROGRESS_PERCENT),
-        PROGRESS_SENSORS[PROGRESS_PERCENT],
-    )
+    progress = PROGRESS_SENSORS[progress_format(entry.options)]
     async_add_entities(
-        HyperDeckSensor(coordinator, description) for description in (*SENSORS, progress)
+        HyperDeckSensor(coordinator, description) for description in (*SENSORS, *progress)
     )
 
 
