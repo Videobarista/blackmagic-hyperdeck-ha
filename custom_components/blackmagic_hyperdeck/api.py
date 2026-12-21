@@ -564,6 +564,9 @@ class HyperDeckClient:
     async def goto_clip_start(self) -> None:
         await self.send_command("goto: clip: start")
 
+    async def goto_clip_end(self) -> None:
+        await self.send_command("goto: clip: end")
+
     async def goto_clip_id(self, clip_id: int) -> None:
         """Jump to the start of a specific clip, by its (1-based) clip id."""
         await self.send_command(f"goto: clip id: {int(clip_id)}")

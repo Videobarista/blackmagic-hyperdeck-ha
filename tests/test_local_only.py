@@ -165,7 +165,8 @@ async def test_all_traffic_goes_to_the_deck(hass: HomeAssistant) -> None:
     sent = [command for deck in decks for command in deck.commands]
     assert len(opened) >= 2, "expected a connection from the config flow and from setup"
     assert set(opened) == {(HOST, PORT)}
-    for expected in ("transport info", "clips get", "stop", "record", "goto: clip id: +1"):
+    # One clip on the fake deck, so "next" goes to the end of that clip.
+    for expected in ("transport info", "clips get", "stop", "record", "goto: clip: end"):
         assert expected in sent, expected
     assert any(command.startswith("goto: timecode: ") for command in sent)
 

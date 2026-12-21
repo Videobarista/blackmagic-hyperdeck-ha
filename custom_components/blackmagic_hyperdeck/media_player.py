@@ -18,14 +18,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import HyperDeckConfigEntry
+from .const import LOOP_CLIP, LOOP_OFF, LOOP_TIMELINE
 from .coordinator import HyperDeckCoordinator
 from .entity import HyperDeckEntity, suppress_command_errors
 
 _LOGGER = logging.getLogger(__name__)
 
-# Deck transport "status" values that represent some form of active
-# playback (as opposed to fully stopped/idle or recording).
-_PLAYING_STATUSES = {"play", "forward", "rewind", "jog", "shuttle"}
 
 # How far (seconds) the deck's real position may drift from what the
 # frontend extrapolates before the reported position is refreshed.
@@ -126,7 +124,7 @@ class HyperDeckMediaPlayer(HyperDeckEntity, MediaPlayerEntity):
             # media_player has no dedicated recording state; the "record"
             # sensor/attribute below carries the detail.
             return MediaPlayerState.ON
-        if c.status in _PLAYING_STATUSES:
+        if c.is_playing:
             return MediaPlayerState.PLAYING if c.speed else MediaPlayerState.PAUSED
         return MediaPlayerState.IDLE
 
@@ -175,27 +173,20 @@ class HyperDeckMediaPlayer(HyperDeckEntity, MediaPlayerEntity):
     # -------------------------------------------------------------- repeat
     @property
     def repeat(self) -> RepeatMode:
-        c = self.coordinator
-        if c.single_clip:
+        mode = self.coordinator.loop_mode
+        if mode == LOOP_CLIP:
             return RepeatMode.ONE
-        if c.loop:
+        if mode == LOOP_TIMELINE:
             return RepeatMode.ALL
         return RepeatMode.OFF
 
     @suppress_command_errors
     async def async_set_repeat(self, repeat: RepeatMode) -> None:
-        # NOTE: the Ethernet Protocol has no standalone "set loop/single
-        # clip" command - loop and single-clip are parameters of "play"
-        # itself. We pass the deck's current speed straight through
-        # (rather than defaulting to some value) so that toggling repeat
-        # while stopped doesn't unexpectedly start playback.
-        c = self.coordinator
-        await c.client.play(
-            loop=repeat in (RepeatMode.ALL, RepeatMode.ONE),
-            single_clip=repeat == RepeatMode.ONE,
-            speed=c.speed,
-        )
-        await c.async_refresh_transport()
+        # Repeat one = loop the current clip, repeat all = loop the timeline.
+        # Remembered by the integration and sent with every play command,
+        # so it also works when chosen while the deck is stopped.
+        mode = {RepeatMode.ONE: LOOP_CLIP, RepeatMode.ALL: LOOP_TIMELINE}.get(repeat, LOOP_OFF)
+        await self.coordinator.async_set_loop_mode(mode)
 
     # ------------------------------------------------------------ commands
     @suppress_command_errors

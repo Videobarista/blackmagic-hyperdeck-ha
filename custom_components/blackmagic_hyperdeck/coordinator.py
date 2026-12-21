@@ -34,11 +34,16 @@ from .api import (
 )
 from .const import (
     CLIPS_REFRESH_EVERY,
+    CODE_OUT_OF_RANGE,
     DEFAULT_FPS,
     DOMAIN,
     FEEDBACK_CODES,
+    LOOP_CLIP,
+    LOOP_OFF,
+    LOOP_TIMELINE,
     MESSAGE_OK,
     NOMINAL_FPS,
+    PLAYING_STATUSES,
     POLL_INTERVAL,
     RECONNECT_DELAY,
 )
@@ -78,6 +83,9 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.last_action: str | None = None
         # Status queries already warned about on this connection.
         self._warned_queries: set[str] = set()
+        # Loop mode chosen in Home Assistant (or seen on the playing deck),
+        # sent along with every play command.
+        self.loop_mode = LOOP_OFF
 
     # ------------------------------------------------------------- start
     def start(self) -> None:
@@ -271,6 +279,7 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except HyperDeckError:
             await self.client.disconnect()
             raise
+        self._sync_loop_mode(transport)
         self.async_set_updated_data(
             {
                 "device": device,
@@ -317,6 +326,8 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _merge(self, patch: dict[str, Any]) -> None:
         new = dict(self.data or {})
         new.update(patch)
+        if "transport" in patch:
+            self._sync_loop_mode(new["transport"])
         self.async_set_updated_data(new)
 
     # ------------------------------------------------------- notifications
@@ -371,12 +382,46 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.status == "record"
 
     @property
+    def is_playing(self) -> bool:
+        """True while the deck is in a play state (also paused at speed 0)."""
+        return self.status in PLAYING_STATUSES
+
+    @property
     def loop(self) -> bool:
-        return _bool(self.transport.get("loop"))
+        """The 'loop' flag to send with play, from the remembered loop mode."""
+        return self.loop_mode != LOOP_OFF
 
     @property
     def single_clip(self) -> bool:
-        return _bool(self.transport.get("single clip"))
+        """The 'single clip' flag to send with play, from the remembered loop mode."""
+        return self.loop_mode == LOOP_CLIP
+
+    def _sync_loop_mode(self, transport: dict[str, Any]) -> None:
+        """Follow what a playing deck says it does (e.g. loop set on the deck).
+
+        A stopped deck resets loop and single clip, so its flags say nothing
+        about the next play and the remembered mode is kept.
+        """
+        if transport.get("status") not in PLAYING_STATUSES or "loop" not in transport:
+            return
+        loop = _bool(transport.get("loop"))
+        single_clip = _bool(transport.get("single clip"))
+        if not loop:
+            self.loop_mode = LOOP_OFF
+        else:
+            self.loop_mode = LOOP_CLIP if single_clip else LOOP_TIMELINE
+
+    async def async_set_loop_mode(self, mode: str) -> None:
+        """Remember a loop mode; a playing deck gets it right away.
+
+        On a stopped deck it is sent with the next play command from Home
+        Assistant, since the deck has no command to set it on its own.
+        """
+        self.loop_mode = mode
+        self.async_update_listeners()
+        if self.is_playing:
+            await self.client.play(loop=self.loop, single_clip=self.single_clip, speed=self.speed)
+            await self.async_refresh_transport()
 
     @property
     def speed(self) -> float:
@@ -525,10 +570,32 @@ class HyperDeckCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ------------------------------------------------------------- actions
     async def async_next_clip(self) -> None:
-        await self.client.goto_clip_relative(1)
+        """Next clip, or the end of the current clip when it is the last one."""
+        await self._step_clip(1)
 
     async def async_previous_clip(self) -> None:
-        await self.client.goto_clip_relative(-1)
+        """Previous clip, or the start of the current clip when it is the first one."""
+        await self._step_clip(-1)
+
+    async def _step_clip(self, step: int) -> None:
+        """Step through the timeline like any media player.
+
+        Newer decks answer "109 out of range" when there is no clip to step
+        to, and older ones jump to the start of the current clip; both now
+        go to the end (next) or start (previous) of the current clip.
+        """
+        to_edge = self.client.goto_clip_end if step > 0 else self.client.goto_clip_start
+        ids = sorted(clip["clip_id"] for clip in self.clips)
+        current = self.current_clip_id
+        if ids and current is not None and current == (ids[-1] if step > 0 else ids[0]):
+            await to_edge()
+            return
+        try:
+            await self.client.goto_clip_relative(step)
+        except HyperDeckCommandError as err:
+            if err.code != CODE_OUT_OF_RANGE:
+                raise
+            await to_edge()
 
     async def async_restart_clip(self) -> None:
         await self.client.goto_clip_start()

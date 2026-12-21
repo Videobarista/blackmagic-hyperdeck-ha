@@ -115,8 +115,8 @@ The integration passes `media_position`, `media_duration`, and `media_position_u
 
 ## Notes
 - **Why the Ethernet Protocol and not the REST API**: Blackmagic's newer REST API (port 80) only exists on recent firmware for the current Extreme/Shuttle/Studio line. The classic HyperDeck Ethernet Protocol on port 9993 has shipped on virtually every networked HyperDeck since around 2013, old and new alike, and was never replaced by REST, only supplemented by it. Using it keeps this integration working on older decks too. It is also deliberately limited to commands that older firmware understands (tested on a HyperDeck Studio Pro reporting protocol version 1.8).
-- **Loop / Loop single clip**: the protocol has no standalone command to set these two flags — they're parameters of the `play` command itself. The switches therefore send a `play` command with the current speed passed through unchanged, so flipping a switch while the deck is stopped doesn't accidentally start playback. This is a genuine protocol limitation, not a bug.
-- **Next/previous/select** clip go straight through `goto: clip id`, natively supported by the protocol.
+- **Loop timeline / Loop single clip**: one loop mode, shown as two switches, so turning one on turns the other off. The media player's repeat button is the same setting (repeat all = loop timeline, repeat one = loop single clip). The protocol has no standalone command for loop: it only travels along with `play`, and the deck forgets it on stop. So the integration remembers your choice and sends it with every play from Home Assistant. While the deck plays, a switch takes effect right away; while it's stopped, the choice waits for the next play, without starting playback. Loop set on the deck itself shows up in Home Assistant as soon as the deck plays.
+- **Next / previous** work like on any media player: they step to the next or previous clip, and on the last or first clip they go to the end or start of that clip. On a deck with a single clip, next jumps to its end and previous to its start.
 - The timecode sensor is deliberately **not** subscribed via a push notification (it could arrive every frame); it updates via the light poll (every 2 s) instead.
 
 ## Database friendly
@@ -139,7 +139,6 @@ Each HyperDeck gets a diagnostic **Last message** sensor with the deck's answer 
 - Answers that point at a real fault - `100 syntax error`, `101 unsupported parameter`, `102 invalid value`, `103 unsupported`, `106 disk error`, `108 internal error` or a code the integration does not know - also appear in the Home Assistant log as a warning, so real problems and bugs stay visible.
 - The background status checks (every 2 seconds) don't change the sensor, otherwise it would keep flipping on a deck without a disk. A fault answer to such a check is logged once per connection.
 - **Seeking (dragging the progress bar)**: uses `goto: timecode: HH:MM:SS:FF` (absolute timeline position) rather than `goto: clip: {frame}` (clip-relative). On a real older HyperDeck (Studio Pro, protocol 1.8), the latter was rejected as "invalid value" in both a plain-integer and a timecode-string form, while `goto: clip: start` (the keyword form) worked fine - pointing at that specific sub-command rather than the value's shape. Confirmed working on real hardware with the `goto: timecode:` approach.
-- **Next clip** on a single-clip timeline: the deck clamps `goto: clip id: +1` to the current clip when there's nothing beyond it (per the protocol spec), so pressing "next" with only one clip on the timeline is a no-op rather than an error - expected behavior, not a bug.
 - The connection is a single persistent TCP session per HyperDeck; on connection loss, the integration retries every 10 seconds.
 
 ## Security

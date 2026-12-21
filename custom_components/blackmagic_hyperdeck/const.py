@@ -59,6 +59,20 @@ def progress_format(options: Mapping[str, Any]) -> str:
 
 MANUFACTURER = "Blackmagic Design"
 
+# Deck transport statuses that count as playing (a play command with the
+# current speed keeps the deck doing what it does).
+PLAYING_STATUSES = frozenset({"play", "forward", "rewind", "jog", "shuttle"})
+
+# Loop mode the integration remembers and sends with every play command.
+# The deck only takes loop/single clip as part of "play" and resets them on
+# stop, so they cannot be set on a stopped deck by themselves.
+LOOP_OFF = "off"
+LOOP_TIMELINE = "timeline"  # play: loop: true single clip: false
+LOOP_CLIP = "clip"  # play: loop: true single clip: true
+
+# Deck answer when there is no next/previous clip to go to.
+CODE_OUT_OF_RANGE = 109
+
 # State of the "Last message" sensor when the deck accepted the last action.
 MESSAGE_OK = "ok"
 # Deck answers (1xx) that are normal feedback while using a deck, such as

@@ -2,12 +2,16 @@
 
 The Ethernet Protocol has no command that sets "loop" or "single clip" on
 their own - both are parameters of "play" itself (see the "Command
-Combinations" section of the protocol doc). So flipping either switch
-here re-issues "play" with the deck's other current settings passed
-through unchanged, including its current speed - specifically so that
-toggling a switch while the deck is stopped doesn't start playback as a
-side effect. This is a real limitation of the protocol, not a bug: there
-is no way to change these two flags without going through "play".
+Combinations" section of the protocol doc), and the deck resets them when
+it stops. So the integration remembers the chosen loop mode and sends it
+with every play command from Home Assistant. While the deck plays, a
+switch takes effect right away (re-issuing "play" at the current speed);
+while it is stopped, the choice waits for the next play.
+
+The two switches are one loop mode, so turning one on turns the other off:
+
+- Loop timeline: play: loop: true single clip: false (all clips, repeating)
+- Loop single clip: play: loop: true single clip: true (current clip, repeating)
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HyperDeckConfigEntry
+from .const import LOOP_CLIP, LOOP_OFF, LOOP_TIMELINE
 from .coordinator import HyperDeckCoordinator
 from .entity import HyperDeckEntity, suppress_command_errors
 
@@ -30,40 +35,34 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         [
-            HyperDeckLoopSwitch(coordinator, "loop", "mdi:repeat"),
-            HyperDeckLoopSwitch(coordinator, "single_clip", "mdi:repeat-once"),
+            # Keys stay "loop" and "single_clip" so existing entities keep their IDs.
+            HyperDeckLoopSwitch(coordinator, "loop", LOOP_TIMELINE, "mdi:repeat"),
+            HyperDeckLoopSwitch(coordinator, "single_clip", LOOP_CLIP, "mdi:repeat-once"),
         ]
     )
 
 
 class HyperDeckLoopSwitch(HyperDeckEntity, SwitchEntity):
-    """Toggle the deck's "loop" or "single clip" playback flag."""
+    """Turn one of the deck's loop modes on or off."""
 
     def __init__(
-        self, coordinator: HyperDeckCoordinator, flag: str, icon: str
+        self, coordinator: HyperDeckCoordinator, key: str, mode: str, icon: str
     ) -> None:
         super().__init__(coordinator)
-        self._flag = flag
+        self._mode = mode
         self._attr_icon = icon
-        self._attr_translation_key = flag
-        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{flag}"
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{key}"
 
     @property
     def is_on(self) -> bool:
-        c = self.coordinator
-        return c.single_clip if self._flag == "single_clip" else c.loop
-
-    async def _set(self, value: bool) -> None:
-        c = self.coordinator
-        loop = value if self._flag == "loop" else c.loop
-        single_clip = value if self._flag == "single_clip" else c.single_clip
-        await c.client.play(loop=loop, single_clip=single_clip, speed=c.speed)
-        await c.async_refresh_transport()
+        return self.coordinator.loop_mode == self._mode
 
     @suppress_command_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._set(True)
+        await self.coordinator.async_set_loop_mode(self._mode)
 
     @suppress_command_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._set(False)
+        if self.coordinator.loop_mode == self._mode:
+            await self.coordinator.async_set_loop_mode(LOOP_OFF)
