@@ -23,5 +23,14 @@ jobs:
           python-version: "3.14"
       - name: "Install test dependencies"
         run: pip install pytest-homeassistant-custom-component
+      # The test plugin mocks the Bluetooth stack for every test, but habluetooth
+      # is not pinned by it, so pip can pull a newer release whose API no longer
+      # matches. Install the exact version Home Assistant's own Bluetooth
+      # integration requires, read from its manifest, so this stays in step.
+      - name: "Match habluetooth to Home Assistant"
+        run: |
+          PIN=$(python -c "import homeassistant, json, pathlib; m = json.loads((pathlib.Path(homeassistant.__file__).parent / 'components' / 'bluetooth' / 'manifest.json').read_text()); print(next(r for r in m['requirements'] if r.startswith('habluetooth==')))")
+          echo "Installing $PIN"
+          pip install "$PIN"
       - name: "Run tests"
         run: pytest
